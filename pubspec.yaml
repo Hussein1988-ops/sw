@@ -1,7 +1,7 @@
 name: sader_warid
 description: نظام الصادرة والواردة
 publish_to: none
-version: 2.0.0+2
+version: 3.0.0+3
 environment:
   sdk: ">=3.3.0 <4.0.0"
 dependencies:
@@ -22,4 +22,5 @@ flutter:
   assets:
     - assets/tessdata_config.json
     - assets/tessdata/
+    - assets/logo.png
     - assets/Amiri-Regular.ttf
