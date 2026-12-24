@@ -31,9 +31,10 @@ Future<void> notifyOthers(String box) async {
     req.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
     req.add(utf8.encode(jsonEncode({'box': box})));
     final res = await req.close();
-    if (res.statusCode != 200) msg('انحفظت الرسالة لكن لم يُرسل الإشعار');
-  } catch (_) {
-    msg('انحفظت الرسالة لكن لم يُرسل الإشعار');
+    final body = await res.transform(utf8.decoder).join();
+    if (res.statusCode != 200) msg('لم يُرسل الإشعار (${res.statusCode}): $body');
+  } catch (e) {
+    msg('لم يُرسل الإشعار: $e');
   } finally {
     client.close();
   }

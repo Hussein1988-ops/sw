@@ -12,6 +12,7 @@ import 'anim.dart';
 import 'config.dart';
 import 'office.dart';
 import 'push.dart';
+import 'tools.dart';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tesseract_ocr/flutter_tesseract_ocr.dart';
@@ -215,9 +216,10 @@ class _HomeState extends State<Home> {
   // كل مسؤول يجلب قسمه فقط
   final stream = (role == 'manager' ? col : col.where('type', isEqualTo: role)).snapshots(includeMetadataChanges: true);
   String filter = 'الكل';
+  bool old = false;
 
   Future<void> open([Map<String, dynamic>? b]) => Navigator.push(
-      context, fancyRoute(builder: (_) => Edit(type: b?['type'] ?? type, book: b, books: books)));
+      context, fancyRoute(builder: (_) => Edit(type: b?['type'] ?? type, book: b, books: books, archive: old && b == null)));
 
   Future<void> backup() async {
     final tmp = await getTemporaryDirectory();
@@ -272,11 +274,19 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> report() async {
-    final months = books.map((b) => '${b['date']}'.split('/').take(2).join('/')).toSet().toList();
-    final m = await showDialog<String>(context: context, builder: (c) => SimpleDialog(title: const Text('اختر الشهر'), children: [
-      for (final x in months.reversed) SimpleDialogOption(onPressed: () => Navigator.pop(c, x), child: Text(x)),
+    final kind = await showDialog<String>(context: context, builder: (c) => SimpleDialog(title: const Text('نوع التقرير'), children: [
+      for (final x in ['يومي', 'أسبوعي', 'شهري']) SimpleDialogOption(onPressed: () => Navigator.pop(c, x), child: Text(x)),
     ]));
-    if (m == null) return;
+    if (kind == null || !mounted) return;
+    final d = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2026), lastDate: DateTime(3420, 12, 31));
+    if (d == null) return;
+    // الأسبوع من الأحد إلى السبت
+    final from = kind == 'يومي' ? d : kind == 'أسبوعي' ? DateTime(d.year, d.month, d.day - d.weekday % 7) : DateTime(d.year, d.month);
+    final to = kind == 'يومي' ? d : kind == 'أسبوعي' ? DateTime(from.year, from.month, from.day + 6) : DateTime(d.year, d.month + 1, 0);
+    bool inRange(Map b) {
+      final x = parseDate(b['date']);
+      return x != null && !x.isBefore(from) && !x.isAfter(to);
+    }
     final font = pw.Font.ttf(await rootBundle.load('assets/Amiri-Regular.ttf'));
     final doc = pw.Document();
     final logo = pw.MemoryImage((await rootBundle.load('assets/logo.png')).buffer.asUint8List());
@@ -288,20 +298,20 @@ class _HomeState extends State<Home> {
       build: (_) => [
         pw.Center(child: pw.Image(logo, height: 70)),
         for (final t in ['صادر', 'وارد'].where(canWrite)) ...[
-          pw.Text('تقرير ال$t لشهر $m - العدد: ${books.where((b) => b['type'] == t && '${b['date']}'.startsWith('$m/')).length}', style: const pw.TextStyle(fontSize: 16)),
+          pw.Text('تقرير $kind لل$t من ${fmt(from)} إلى ${fmt(to)} - العدد: ${books.where((b) => b['type'] == t && inRange(b)).length}', style: const pw.TextStyle(fontSize: 16)),
           pw.TableHelper.fromTextArray(
             cellAlignment: pw.Alignment.centerRight,
             headers: ['المستلم', 'المسجِّل', 'الجهة', 'الموضوع', 'التاريخ', 'رقم الكتاب', 'رقم السجل', 'التسلسل'],
             data: [
               for (final (i, b) in books.where((b) => b['type'] == t).indexed)
-                if ('${b['date']}'.startsWith('$m/'))
+                if (inRange(b))
                   [b['receiver'], b['clerk'], b['party'], b['subject'], b['date'], b['ref'], b['no'], '${i + 1}'],
             ]),
           pw.SizedBox(height: 20),
         ],
       ],
     ));
-    final f = File('${(await getTemporaryDirectory()).path}/report_${m.replaceAll('/', '-')}.pdf');
+    final f = File('${(await getTemporaryDirectory()).path}/report_${fmt(from).replaceAll('/', '-')}_${fmt(to).replaceAll('/', '-')}.pdf');
     await f.writeAsBytes(await doc.save());
     await Share.shareXFiles([XFile(f.path)]);
   }
@@ -339,7 +349,7 @@ class _HomeState extends State<Home> {
           pending = snap.data?.metadata.hasPendingWrites ?? false;
           final all = books.where((b) => b['type'] == type).toList();
           final list = all.indexed.where((e) => ['no', 'ref', 'subject', 'party', 'clerk', 'receiver', 'date']
-              .map((k) => e.$2[k]).join(' ').contains(query.trim()) && (type != 'وارد' || matches(e.$2, filter))).toList().reversed.toList();
+              .map((k) => e.$2[k]).join(' ').contains(query.trim()) && (type != 'وارد' || matches(e.$2, filter)) && (!old || e.$2['archive'] == true)).toList().reversed.toList();
           return ExitGuard(child: Scaffold(
             appBar: AppBar(
               foregroundColor: Colors.white,
@@ -349,7 +359,7 @@ class _HomeState extends State<Home> {
               const MsgButton(),
               Icon(pending ? Icons.cloud_upload : Icons.cloud_done),
               PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
-                for (final e in const {'pdf': 'تقرير PDF شهري', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
+                for (final e in const {'pdf': 'تقرير PDF', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
                   PopupMenuItem(value: e.key, child: Text(e.value)),
               ]),
             ]),
@@ -359,6 +369,7 @@ class _HomeState extends State<Home> {
                 decoration: const InputDecoration(hintText: 'بحث', prefixIcon: Icon(Icons.search), border: OutlineInputBorder()),
                 onChanged: (v) => setState(() => query = v))),
               Stats(type: type, count: all.length, last: all.isEmpty ? '-' : '${all.last['no']}'),
+              FilterChip(label: Text('سجل ال$type للأشهر السابقة'), selected: old, onSelected: (v) => setState(() => old = v)),
               if (type == 'وارد') FilterBar(books: all, selected: filter, onSelect: (f) => setState(() => filter = f)),
               Expanded(child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 400),
@@ -371,7 +382,7 @@ class _HomeState extends State<Home> {
                       onTap: () => open(b))))),
                 ]))),
             ]),
-            floatingActionButton: !canWrite(type) ? null : FloatingActionButton.extended(backgroundColor: typeColor(type), foregroundColor: Colors.white, onPressed: snap.hasData ? () => open() : null, icon: const Icon(Icons.add), label: Text('إضافة $type')),
+            floatingActionButton: !canWrite(type) ? null : FloatingActionButton.extended(backgroundColor: typeColor(type), foregroundColor: Colors.white, onPressed: snap.hasData ? () => open() : null, icon: const Icon(Icons.add), label: Text(old ? 'تسجيل من السجل' : 'إضافة $type')),
             bottomNavigationBar: role != 'manager' ? null : NavigationBar(
               selectedIndex: type == 'صادر' ? 0 : 1,
               onDestinationSelected: (i) => setState(() => type = i == 0 ? 'صادر' : 'وارد'),
@@ -389,7 +400,8 @@ class Edit extends StatefulWidget {
   final String type;
   final Map<String, dynamic>? book;
   final List<Map<String, dynamic>> books;
-  const Edit({super.key, required this.type, this.book, required this.books});
+  const Edit({super.key, required this.type, this.book, required this.books, this.archive = false});
+  final bool archive;
   @override
   State<Edit> createState() => _EditState();
 }
@@ -405,6 +417,33 @@ class _EditState extends State<Edit> {
       if (widget.book?[k] != null) k: widget.book![k],
   };
   bool busy = false;
+  final saved = <String>{};
+  bool get isArchive => widget.archive || widget.book?['archive'] == true;
+
+  String nextNo(int year) {
+    var max = 0;
+    for (final x in widget.books) {
+      if (x['type'] == widget.type && '${x['date']}'.startsWith('$year/')) {
+        final n = int.tryParse('${x['no']}') ?? 0;
+        if (n > max) max = n;
+      }
+    }
+    return '${max + 1}';
+  }
+
+  Future<void> autoFill() async {
+    setState(() => busy = true);
+    try {
+      final f = File('${(await getTemporaryDirectory()).path}/ocr.jpg');
+      await f.writeAsBytes(pics['register']!);
+      final found = parseRegister(await FlutterTesseractOcr.extractText(f.path, language: 'ara', args: {'psm': '6'}));
+      found.forEach((k, v) => fields[k]!.text = v);
+      msg(found.isEmpty ? 'لم تتم القراءة، أدخل البيانات يدوياً' : 'راجع البيانات المقروءة قبل الحفظ');
+    } catch (_) {
+      msg('تعذرت القراءة، أدخل البيانات يدوياً');
+    }
+    if (mounted) setState(() => busy = false);
+  }
 
   @override
   void initState() {
@@ -424,16 +463,9 @@ class _EditState extends State<Edit> {
     if (b == null) {
       final now = DateTime.now();
       fields['date']!.text = '${now.year}/${now.month}/${now.day}';
-      // ترقيم تلقائي يبدأ من 1 كل سنة
-      var max = 0;
       fields['clerk']!.text = userName;
-      for (final x in widget.books) {
-        if (x['type'] == widget.type && '${x['date']}'.startsWith('${now.year}/')) {
-          final n = int.tryParse('${x['no']}') ?? 0;
-          if (n > max) max = n;
-        }
-      }
-      fields['no']!.text = '${max + 1}';
+      // ترقيم تلقائي يبدأ من 1 كل سنة
+      fields['no']!.text = nextNo(now.year);
     }
   }
 
@@ -478,9 +510,12 @@ class _EditState extends State<Edit> {
     };
     if (!RegExp(r'^[0-9٠-٩]+$').hasMatch(data['no']) || data['subject'] == '') return msg('رقم السجل (أرقام) والموضوع مطلوبان');
     data['no'] = data['no'].replaceAllMapped(RegExp('[٠-٩]'), (Match m) => '${m[0]!.codeUnitAt(0) - 0x660}');
-    if (widget.type == 'صادر' && (pics['register'] == null || pics['letter'] == null)) return msg('صورة السجل وصورة الكتاب مطلوبتان');
+    if (isArchive && pics['register'] == null) return msg('صورة صفحة السجل مطلوبة');
+    if (!isArchive && widget.type == 'صادر' && (pics['register'] == null || pics['letter'] == null)) return msg('صورة السجل وصورة الكتاب مطلوبتان');
+    if (parseDate(data['date']) == null) return msg('التاريخ غير صحيح، تأكد من اليوم والشهر');
+    if (isArchive) data['archive'] = true;
     final id = idOf(data);
-    if (widget.book == null && widget.books.any((x) => idOf(x) == id)) return msg('رقم السجل مستخدم لهذه السنة');
+    if (widget.book == null && (saved.contains(id) || widget.books.any((x) => idOf(x) == id))) return msg('رقم السجل مستخدم لهذه السنة');
     final batch = FirebaseFirestore.instance.batch()..set(col.doc(id), data);
     for (final k in changed) {
       batch.set(col.doc(id).collection('photos').doc(k), {'data': Blob(pics[k]!)});
@@ -488,7 +523,19 @@ class _EditState extends State<Edit> {
     send(batch);
     HapticFeedback.mediumImpact();
     await success(context, 'تم الحفظ', Icons.check_circle, Colors.green);
-    if (mounted) Navigator.pop(context);
+    if (!mounted) return;
+    if (!widget.archive) return Navigator.pop(context);
+    // تجهيز السطر التالي من نفس صفحة السجل
+    setState(() {
+      saved.add(id);
+      fields['no']!.text = '${int.parse(data['no']) + 1}';
+      for (final k in ['ref', 'subject', 'party', 'receiver', 'note']) {
+        fields[k]!.clear();
+      }
+      pics.removeWhere((k, _) => k != 'register');
+      changed..clear()..add('register');
+      extra.clear();
+    });
   }
 
   Future<void> remove() async {
@@ -521,9 +568,13 @@ class _EditState extends State<Edit> {
               if (widget.book != null && role == 'manager') IconButton(icon: const Icon(Icons.delete), onPressed: remove)]),
         body: SingleChildScrollView(padding: const EdgeInsets.all(12), child: Column(children: [
           for (final (n, e) in labels.entries.indexed)
-            Appear(index: n, child: Padding(padding: const EdgeInsets.only(bottom: 10), child: TextField(
-                controller: fields[e.key], readOnly: widget.book != null && (e.key == 'no' || e.key == 'date'), decoration: InputDecoration(labelText: e.value, border: const OutlineInputBorder())))),
-          if (widget.type == 'وارد') WaridPanel(data: extra),
+            Appear(index: n, child: Padding(padding: const EdgeInsets.only(bottom: 10), child: e.key == 'date'
+                ? DateRow(date: fields['date']!, lockYear: widget.book != null, onYear: (y) {
+                    if (widget.book == null) fields['no']!.text = nextNo(y);
+                  })
+                : TextField(
+                controller: fields[e.key], readOnly: widget.book != null && e.key == 'no', decoration: InputDecoration(labelText: e.value, border: const OutlineInputBorder())))),
+          if (widget.type == 'وارد') WaridPanel(key: ValueKey(saved.length), data: extra),
           if (busy) const LinearProgressIndicator(),
           for (final e in photos.entries) Card(child: Column(children: [
             ListTile(title: Text(e.value), trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -534,8 +585,10 @@ class _EditState extends State<Edit> {
               onTap: () => showDialog(context: context, builder: (_) => Dialog(child: InteractiveViewer(maxScale: 6, child: Image.memory(pics[e.key]!)))),
               child: Image.memory(pics[e.key]!, height: 160))),
           ])),
+          if (isArchive && pics['register'] != null)
+            OutlinedButton.icon(onPressed: busy ? null : autoFill, icon: const Icon(Icons.auto_fix_high), label: const Text('قراءة البيانات من صورة السجل')),
           const SizedBox(height: 12),
-          if (canWrite(widget.type)) SizedBox(width: double.infinity, child: FilledButton(onPressed: busy ? null : submit, child: const Text('حفظ الكتاب'))),
+          if (canWrite(widget.type)) SizedBox(width: double.infinity, child: FilledButton(onPressed: busy ? null : submit, child: Text(widget.archive ? 'حفظ والتالي' : 'حفظ الكتاب'))),
         ])),
       );
 }
