@@ -1,0 +1,499 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/services.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'config.dart';
+import 'package:archive/archive_io.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_tesseract_ocr/flutter_tesseract_ocr.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+late Directory dir;
+String userName = '', role = '';
+final messenger = GlobalKey<ScaffoldMessengerState>();
+const credit = 'تم التطوير بواسطة حسين عبد المجيد\n© amulie92';
+const photos = {'register': 'صورة السجل', 'letter': 'صورة الكتاب', 'sign': 'صورة اسم المستلم'};
+
+final col = FirebaseFirestore.instance.collection('books');
+String get uid => FirebaseAuth.instance.currentUser!.uid;
+String idOf(Map b) => '${b['type']}_${'${b['date']}'.split('/').first}_${b['no']}';
+void msg(String t) => messenger.currentState?.showSnackBar(SnackBar(content: Text(t)));
+File get pinFile => File('${dir.path}/pin.txt');
+
+// لا ننتظر رد الخادم حتى يعمل الحفظ بدون إنترنت
+void send(WriteBatch batch) {
+  batch.commit().catchError((e) => msg('رفض الخادم العملية: قد يكون رقم السجل مسجلاً أو لا تملك صلاحية'));
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  dir = await getApplicationDocumentsDirectory();
+  await Firebase.initializeApp(options: firebaseOptions);
+  runApp(MaterialApp(
+    title: 'الصادرة والواردة',
+    debugShowCheckedModeBanner: false,
+    scaffoldMessengerKey: messenger,
+    theme: ThemeData(colorSchemeSeed: const Color(0xFF1F4E5F)),
+    builder: (c, w) => Directionality(textDirection: TextDirection.rtl, child: Lock(child: w!)),
+    home: StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (c, s) => s.data == null ? const Login() : Gate(key: ValueKey(s.data!.uid)),
+    ),
+  ));
+}
+
+// المعرّف: [الصلاحية، الاسم] - غيّر الاسم كما تريد
+const accounts = {
+  'AjZbUQWBSiMymDxVlPZyOmlWhaf1': ['صادر', 's1'],
+  '2tkhbOg5Z5XvXhXa42zc28HoYE22': ['صادر', 's2'],
+  'il4PYl6XLehvpgvkj73G2qQIU902': ['وارد', 'wr1'],
+  'bsX8RwizfwcFXm7fLXLNSVU18Ov1': ['وارد', 'wr2'],
+  'pdYUSsIFTSeXhLbC6S0dV9eSVEJ2': ['manager', 'hu88'],
+};
+
+bool canWrite(Object? type) => role == 'manager' || role == type;
+
+class Gate extends StatelessWidget {
+  const Gate({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final a = accounts[uid];
+    if (a == null) {
+      return Scaffold(body: Center(child: TextButton(
+          onPressed: FirebaseAuth.instance.signOut, child: const Text('الحساب غير مخوّل - خروج'))));
+    }
+    role = a[0];
+    userName = a[1];
+    return const Home();
+  }
+}
+
+class Login extends StatefulWidget {
+  const Login({super.key});
+  @override
+  State<Login> createState() => _LoginState();
+}
+
+class _LoginState extends State<Login> {
+  final mail = TextEditingController(), pass = TextEditingController();
+
+  Future<void> login() async {
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(email: mail.text.trim(), password: pass.text);
+    } catch (_) {
+      msg('تعذر الدخول. تأكد من البريد وكلمة المرور والإنترنت');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: Column(children: [
+          const Text('نظام الصادرة والواردة', style: TextStyle(fontSize: 24)),
+          TextField(controller: mail, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد')),
+          TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور')),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: login, child: const Text('دخول')),
+          const SizedBox(height: 24),
+          const Text(credit, textAlign: TextAlign.center),
+        ]))),
+      );
+}
+
+class PinPad extends StatefulWidget {
+  final String title;
+  final void Function(String) onDone;
+  const PinPad({super.key, required this.title, required this.onDone});
+  @override
+  State<PinPad> createState() => _PinPadState();
+}
+
+class _PinPadState extends State<PinPad> {
+  String v = '';
+  @override
+  Widget build(BuildContext context) => Material(child: SafeArea(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Text(widget.title, style: const TextStyle(fontSize: 20)),
+        Text('●' * v.length + '○' * (4 - v.length), style: const TextStyle(fontSize: 32)),
+        SizedBox(width: 260, child: GridView.count(crossAxisCount: 3, shrinkWrap: true, childAspectRatio: 1.4, children: [
+          for (final k in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'])
+            TextButton(
+              onPressed: k.isEmpty ? null : () {
+                setState(() => v = k == '⌫' ? (v.isEmpty ? v : v.substring(0, v.length - 1)) : v + k);
+                if (v.length == 4) {
+                  final pin = v;
+                  setState(() => v = '');
+                  widget.onDone(pin);
+                }
+              },
+              child: Text(k, style: const TextStyle(fontSize: 24))),
+        ])),
+        if (widget.title == 'أدخل الرمز') TextButton(
+          onPressed: () async {
+            if (pinFile.existsSync()) pinFile.deleteSync();
+            await FirebaseAuth.instance.signOut();
+          },
+          child: const Text('نسيت الرمز (تسجيل خروج)')),
+      ])));
+}
+
+class Lock extends StatefulWidget {
+  final Widget child;
+  const Lock({super.key, required this.child});
+  @override
+  State<Lock> createState() => _LockState();
+}
+
+class _LockState extends State<Lock> with WidgetsBindingObserver {
+  bool locked = pinFile.existsSync();
+  DateTime? left;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    FirebaseAuth.instance.authStateChanges().listen((u) {
+      if (u == null && mounted) setState(() => locked = false);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused) left = DateTime.now();
+    // يقفل بعد دقيقة خارج البرنامج
+    if (s == AppLifecycleState.resumed && left != null && DateTime.now().difference(left!).inSeconds > 60 && pinFile.existsSync()) {
+      setState(() => locked = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+        widget.child,
+        if (locked) Positioned.fill(child: PinPad(title: 'أدخل الرمز', onDone: (p) {
+          if (p == pinFile.readAsStringSync()) {
+            setState(() => locked = false);
+          } else {
+            msg('الرمز غير صحيح');
+          }
+        })),
+      ]);
+}
+
+Future<Map<String, Uint8List>> loadPhotos(String id) async {
+  final q = await col.doc(id).collection('photos').get();
+  return {for (final d in q.docs) d.id: (d['data'] as Blob).bytes};
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  String type = role == 'وارد' ? 'وارد' : 'صادر', query = '';
+  List<Map<String, dynamic>> books = [];
+  bool pending = false, busy = false;
+  final stream = col.orderBy('createdAt').snapshots(includeMetadataChanges: true);
+
+  Future<void> open([Map<String, dynamic>? b]) => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => Edit(type: b?['type'] ?? type, book: b, books: books)));
+
+  Future<void> backup() async {
+    final tmp = await getTemporaryDirectory();
+    final path = '${tmp.path}/backup_${DateTime.now().millisecondsSinceEpoch}.zip';
+    final zip = ZipFileEncoder()..create(path);
+    final out = <Map<String, dynamic>>[];
+    for (final b in books) {
+      final m = {...b};
+      for (final e in (await loadPhotos(idOf(b))).entries) {
+        final name = '${e.key}_${out.length}.jpg';
+        final f = await File('${tmp.path}/$name').writeAsBytes(e.value);
+        await zip.addFile(f, name);
+        m[e.key] = name;
+      }
+      out.add(m);
+    }
+    final data = await File('${tmp.path}/data.json').writeAsString(jsonEncode(out));
+    await zip.addFile(data, 'data.json');
+    zip.close();
+    await Share.shareXFiles([XFile(path)]);
+  }
+
+  // يقبل نسخ الإصدار الأول والثاني
+  Future<void> restore() async {
+    final pick = await FilePicker.platform.pickFiles();
+    final path = pick?.files.single.path;
+    if (path == null) return;
+    final zip = ZipDecoder().decodeBytes(await File(path).readAsBytes());
+    final files = {for (final f in zip.files) f.name.split('/').last: f.content as List<int>};
+    final list = jsonDecode(utf8.decode(files['data.json']!)) as List;
+    var added = 0;
+    for (var i = 0; i < list.length; i++) {
+      final m = Map<String, dynamic>.from(list[i]);
+      final id = idOf(m);
+      if (!canWrite(m['type']) || books.any((x) => idOf(x) == id)) continue;
+      final batch = FirebaseFirestore.instance.batch();
+      for (final k in photos.keys) {
+        final bytes = files['${m.remove(k)}'];
+        if (bytes != null && bytes.length < 950000) {
+          batch.set(col.doc(id).collection('photos').doc(k), {'data': Blob(Uint8List.fromList(bytes))});
+        } else if (bytes != null) {
+          msg('صورة كبيرة لم ترفع: كتاب رقم ${m['no']}');
+        }
+      }
+      m['createdBy'] = uid;
+      m['createdAt'] ??= DateTime.now().add(Duration(milliseconds: i)).toIso8601String();
+      batch.set(col.doc(id), m);
+      send(batch);
+      added++;
+    }
+    msg('تم استرجاع $added كتاب');
+  }
+
+  Future<void> report() async {
+    final months = books.map((b) => '${b['date']}'.split('/').take(2).join('/')).toSet().toList();
+    final m = await showDialog<String>(context: context, builder: (c) => SimpleDialog(title: const Text('اختر الشهر'), children: [
+      for (final x in months.reversed) SimpleDialogOption(onPressed: () => Navigator.pop(c, x), child: Text(x)),
+    ]));
+    if (m == null) return;
+    final font = pw.Font.ttf(await rootBundle.load('assets/Amiri-Regular.ttf'));
+    final doc = pw.Document();
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4.landscape,
+      textDirection: pw.TextDirection.rtl,
+      theme: pw.ThemeData.withFont(base: font, bold: font),
+      footer: (_) => pw.Text(credit.replaceAll('\n', ' - ')),
+      build: (_) => [
+        for (final t in ['صادر', 'وارد']) ...[
+          pw.Text('تقرير ال$t لشهر $m - العدد: ${books.where((b) => b['type'] == t && '${b['date']}'.startsWith('$m/')).length}', style: const pw.TextStyle(fontSize: 16)),
+          pw.TableHelper.fromTextArray(
+            cellAlignment: pw.Alignment.centerRight,
+            headers: ['المستلم', 'المسجِّل', 'الجهة', 'الموضوع', 'التاريخ', 'رقم الكتاب', 'رقم السجل', 'التسلسل'],
+            data: [
+              for (final (i, b) in books.where((b) => b['type'] == t).indexed)
+                if ('${b['date']}'.startsWith('$m/'))
+                  [b['receiver'], b['clerk'], b['party'], b['subject'], b['date'], b['ref'], b['no'], '${i + 1}'],
+            ]),
+          pw.SizedBox(height: 20),
+        ],
+      ],
+    ));
+    final f = File('${(await getTemporaryDirectory()).path}/report_${m.replaceAll('/', '-')}.pdf');
+    await f.writeAsBytes(await doc.save());
+    await Share.shareXFiles([XFile(f.path)]);
+  }
+
+  Future<void> menu(String v) async {
+    if (v == 'pin') {
+      await Navigator.push(context, MaterialPageRoute(builder: (c) => PinPad(title: 'رمز جديد من 4 أرقام', onDone: (p) {
+        pinFile.writeAsStringSync(p);
+        Navigator.pop(c);
+        msg('تم تفعيل القفل');
+      })));
+    } else if (v == 'out') {
+      if (pending) return msg('توجد كتب لم تتم مزامنتها، اتصل بالإنترنت أولاً');
+      if (pinFile.existsSync()) pinFile.deleteSync();
+      await FirebaseAuth.instance.signOut();
+    } else if (v == 'info') {
+      showDialog(context: context, builder: (_) => AlertDialog(content: Text('$userName\n\n$credit', textAlign: TextAlign.center)));
+    } else {
+      setState(() => busy = true);
+      try {
+        await {'backup': backup, 'restore': restore, 'pdf': report}[v]!();
+      } catch (_) {
+        msg('تعذرت العملية، تأكد من الإنترنت والملف');
+      }
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder(
+        stream: stream,
+        builder: (context, snap) {
+          books = [for (final d in snap.data?.docs ?? []) d.data()];
+          pending = snap.data?.metadata.hasPendingWrites ?? false;
+          final all = books.where((b) => b['type'] == type).toList();
+          final list = all.indexed.where((e) => ['no', 'ref', 'subject', 'party', 'clerk', 'receiver', 'date']
+              .map((k) => e.$2[k]).join(' ').contains(query.trim())).toList().reversed.toList();
+          return Scaffold(
+            appBar: AppBar(title: const Text('الصادرة والواردة'), actions: [
+              Icon(pending ? Icons.cloud_upload : Icons.cloud_done),
+              PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
+                for (final e in const {'pdf': 'تقرير PDF شهري', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
+                  PopupMenuItem(value: e.key, child: Text(e.value)),
+              ]),
+            ]),
+            body: Column(children: [
+              if (busy || !snap.hasData) const LinearProgressIndicator(),
+              Padding(padding: const EdgeInsets.all(12), child: TextField(
+                decoration: const InputDecoration(hintText: 'بحث', prefixIcon: Icon(Icons.search), border: OutlineInputBorder()),
+                onChanged: (v) => setState(() => query = v))),
+              Text('العدد بالبرنامج: ${all.length}  |  آخر رقم بالسجل: ${all.isEmpty ? '-' : all.last['no']}'),
+              Expanded(child: ListView(padding: const EdgeInsets.only(bottom: 90), children: [
+                for (final (i, b) in list) ListTile(
+                  leading: CircleAvatar(child: Text('${b['no']}')),
+                  title: Text('${b['subject']}'),
+                  subtitle: Text('${b['party']}  |  ${b['date']}  |  تسلسل ${i + 1}'),
+                  onTap: () => open(b)),
+              ])),
+            ]),
+            floatingActionButton: !canWrite(type) ? null : FloatingActionButton.extended(onPressed: snap.hasData ? () => open() : null, icon: const Icon(Icons.add), label: Text('إضافة $type')),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: type == 'صادر' ? 0 : 1,
+              onDestinationSelected: (i) => setState(() => type = i == 0 ? 'صادر' : 'وارد'),
+              destinations: const [
+                NavigationDestination(icon: Icon(Icons.outbox), label: 'الصادرة'),
+                NavigationDestination(icon: Icon(Icons.inbox), label: 'الواردة'),
+              ],
+            ),
+          );
+        },
+      );
+}
+
+class Edit extends StatefulWidget {
+  final String type;
+  final Map<String, dynamic>? book;
+  final List<Map<String, dynamic>> books;
+  const Edit({super.key, required this.type, this.book, required this.books});
+  @override
+  State<Edit> createState() => _EditState();
+}
+
+class _EditState extends State<Edit> {
+  static const labels = {'no': 'رقم السجل', 'ref': 'رقم الكتاب', 'date': 'التاريخ', 'subject': 'الموضوع',
+    'party': 'الجهة', 'clerk': 'اسم من سجّل الكتاب', 'receiver': 'اسم المستلم', 'note': 'ملاحظات'};
+  final fields = <String, TextEditingController>{};
+  final pics = <String, Uint8List>{};
+  final changed = <String>{};
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final b = widget.book;
+    for (final k in labels.keys) {
+      fields[k] = TextEditingController(text: '${b?[k] ?? ''}');
+    }
+    if (b != null) {
+      busy = true;
+      loadPhotos(idOf(b)).then((p) {
+        if (mounted) setState(() => pics.addAll(p));
+      }).catchError((e) => msg('الصور غير متوفرة بدون إنترنت')).whenComplete(() {
+        if (mounted) setState(() => busy = false);
+      });
+    }
+    if (b == null) {
+      final now = DateTime.now();
+      fields['date']!.text = '${now.year}/${now.month}/${now.day}';
+      // ترقيم تلقائي يبدأ من 1 كل سنة
+      var max = 0;
+      fields['clerk']!.text = userName;
+      for (final x in widget.books) {
+        if (x['type'] == widget.type && '${x['date']}'.startsWith('${now.year}/')) {
+          final n = int.tryParse('${x['no']}') ?? 0;
+          if (n > max) max = n;
+        }
+      }
+      fields['no']!.text = '${max + 1}';
+    }
+  }
+
+  Future<void> take(String key, ImageSource source) async {
+    final x = await ImagePicker().pickImage(source: source, imageQuality: 65, maxWidth: 1500, maxHeight: 1500);
+    if (x == null) return;
+    final bytes = await x.readAsBytes();
+    if (bytes.length > 950000) return msg('الصورة كبيرة جداً، صوّرها من جديد');
+    if (!mounted) return;
+    setState(() {
+      pics[key] = bytes;
+      changed.add(key);
+    });
+    if (key == 'sign') await readName(x.path);
+  }
+
+  Future<void> readName(String path) async {
+    setState(() => busy = true);
+    try {
+      final text = await FlutterTesseractOcr.extractText(path, language: 'ara', args: {'psm': '6'});
+      final clean = text.replaceAll(RegExp(r'[^\u0621-\u064A\s]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (!mounted) return;
+      if (clean.isEmpty) {
+        msg('لم تتم قراءة الاسم، اكتبه يدوياً');
+      } else {
+        fields['receiver']!.text = clean;
+        msg('راجع اسم المستلم وصححه إن لزم');
+      }
+    } catch (_) {
+      if (mounted) msg('تعذرت قراءة الصورة، اكتب الاسم يدوياً');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> submit() async {
+    final data = <String, dynamic>{
+      'type': widget.type,
+      for (final e in fields.entries) e.key: e.value.text.trim(),
+      'createdBy': widget.book?['createdBy'] ?? uid,
+      'createdAt': widget.book?['createdAt'] ?? DateTime.now().toIso8601String(),
+    };
+    if (!RegExp(r'^[0-9٠-٩]+$').hasMatch(data['no']) || data['subject'] == '') return msg('رقم السجل (أرقام) والموضوع مطلوبان');
+    data['no'] = data['no'].replaceAllMapped(RegExp('[٠-٩]'), (Match m) => '${m[0]!.codeUnitAt(0) - 0x660}');
+    if (widget.type == 'صادر' && (pics['register'] == null || pics['letter'] == null)) return msg('صورة السجل وصورة الكتاب مطلوبتان');
+    final id = idOf(data);
+    if (widget.book == null && widget.books.any((x) => idOf(x) == id)) return msg('رقم السجل مستخدم لهذه السنة');
+    final batch = FirebaseFirestore.instance.batch()..set(col.doc(id), data);
+    for (final k in changed) {
+      batch.set(col.doc(id).collection('photos').doc(k), {'data': Blob(pics[k]!)});
+    }
+    send(batch);
+    Navigator.pop(context);
+  }
+
+  Future<void> remove() async {
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('حذف هذا الكتاب؟'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
+      ]));
+    if (ok != true) return;
+    final doc = col.doc(idOf(widget.book!));
+    final batch = FirebaseFirestore.instance.batch()..delete(doc);
+    for (final k in photos.keys) {
+      batch.delete(doc.collection('photos').doc(k));
+    }
+    send(batch);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('${widget.book == null ? 'تسجيل' : 'تعديل'} ${widget.type}'),
+            actions: [if (widget.book != null && role == 'manager') IconButton(icon: const Icon(Icons.delete), onPressed: remove)]),
+        body: SingleChildScrollView(padding: const EdgeInsets.all(12), child: Column(children: [
+          for (final e in labels.entries)
+            Padding(padding: const EdgeInsets.only(bottom: 10), child: TextField(
+                controller: fields[e.key], readOnly: widget.book != null && (e.key == 'no' || e.key == 'date'), decoration: InputDecoration(labelText: e.value, border: const OutlineInputBorder()))),
+          if (busy) const LinearProgressIndicator(),
+          for (final e in photos.entries) Card(child: Column(children: [
+            ListTile(title: Text(e.value), trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(icon: const Icon(Icons.photo_camera), onPressed: busy ? null : () => take(e.key, ImageSource.camera)),
+              IconButton(icon: const Icon(Icons.photo_library), onPressed: busy ? null : () => take(e.key, ImageSource.gallery)),
+            ])),
+            if (pics[e.key] != null) GestureDetector(
+              onTap: () => showDialog(context: context, builder: (_) => Dialog(child: InteractiveViewer(maxScale: 6, child: Image.memory(pics[e.key]!)))),
+              child: Image.memory(pics[e.key]!, height: 160)),
+          ])),
+          const SizedBox(height: 12),
+          if (canWrite(widget.type)) SizedBox(width: double.infinity, child: FilledButton(onPressed: busy ? null : submit, child: const Text('حفظ الكتاب'))),
+        ])),
+      );
+}
