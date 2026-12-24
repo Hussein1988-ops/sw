@@ -8,6 +8,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'anim.dart';
 import 'config.dart';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/material.dart';
@@ -41,12 +42,16 @@ Future<void> main() async {
     title: 'الصادرة والواردة',
     debugShowCheckedModeBanner: false,
     scaffoldMessengerKey: messenger,
-    theme: ThemeData(colorSchemeSeed: const Color(0xFF1F4E5F)),
+    theme: ThemeData(
+      colorSchemeSeed: const Color(0xFF00796B),
+      scaffoldBackgroundColor: const Color(0xFFF1F6F8),
+      inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+    ),
     builder: (c, w) => Directionality(textDirection: TextDirection.rtl, child: Lock(child: w!)),
-    home: StreamBuilder<User?>(
+    home: Splash(child: StreamBuilder<User?>(
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (c, s) => s.data == null ? const Login() : Gate(key: ValueKey(s.data!.uid)),
-    ),
+    )),
   ));
 }
 
@@ -95,7 +100,9 @@ class _LoginState extends State<Login> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: Column(children: [
+        body: GradientBg(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: Appear(index: 8, child: Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(children: [
+          const FloatingLogo(size: 150),
+          const Text('قائمقامية قضاء السماوة', style: TextStyle(fontSize: 18)),
           const Text('نظام الصادرة والواردة', style: TextStyle(fontSize: 24)),
           TextField(controller: mail, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد')),
           TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور')),
@@ -103,7 +110,7 @@ class _LoginState extends State<Login> {
           FilledButton(onPressed: login, child: const Text('دخول')),
           const SizedBox(height: 24),
           const Text(credit, textAlign: TextAlign.center),
-        ]))),
+        ]))))))),
       );
 }
 
@@ -153,6 +160,7 @@ class Lock extends StatefulWidget {
 class _LockState extends State<Lock> with WidgetsBindingObserver {
   bool locked = pinFile.existsSync();
   DateTime? left;
+  int wrong = 0;
   @override
   void initState() {
     super.initState();
@@ -174,13 +182,15 @@ class _LockState extends State<Lock> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Stack(children: [
         widget.child,
-        if (locked) Positioned.fill(child: PinPad(title: 'أدخل الرمز', onDone: (p) {
+        if (locked) Positioned.fill(child: Shake(count: wrong, child: PinPad(title: 'أدخل الرمز', onDone: (p) {
           if (p == pinFile.readAsStringSync()) {
             setState(() => locked = false);
           } else {
+            setState(() => wrong++);
+            HapticFeedback.heavyImpact();
             msg('الرمز غير صحيح');
           }
-        })),
+        }))),
       ]);
 }
 
@@ -202,7 +212,7 @@ class _HomeState extends State<Home> {
   final stream = col.orderBy('createdAt').snapshots(includeMetadataChanges: true);
 
   Future<void> open([Map<String, dynamic>? b]) => Navigator.push(
-      context, MaterialPageRoute(builder: (_) => Edit(type: b?['type'] ?? type, book: b, books: books)));
+      context, fancyRoute(builder: (_) => Edit(type: b?['type'] ?? type, book: b, books: books)));
 
   Future<void> backup() async {
     final tmp = await getTemporaryDirectory();
@@ -264,12 +274,14 @@ class _HomeState extends State<Home> {
     if (m == null) return;
     final font = pw.Font.ttf(await rootBundle.load('assets/Amiri-Regular.ttf'));
     final doc = pw.Document();
+    final logo = pw.MemoryImage((await rootBundle.load('assets/logo.png')).buffer.asUint8List());
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4.landscape,
       textDirection: pw.TextDirection.rtl,
       theme: pw.ThemeData.withFont(base: font, bold: font),
       footer: (_) => pw.Text(credit.replaceAll('\n', ' - ')),
       build: (_) => [
+        pw.Center(child: pw.Image(logo, height: 70)),
         for (final t in ['صادر', 'وارد']) ...[
           pw.Text('تقرير ال$t لشهر $m - العدد: ${books.where((b) => b['type'] == t && '${b['date']}'.startsWith('$m/')).length}', style: const pw.TextStyle(fontSize: 16)),
           pw.TableHelper.fromTextArray(
@@ -291,7 +303,7 @@ class _HomeState extends State<Home> {
 
   Future<void> menu(String v) async {
     if (v == 'pin') {
-      await Navigator.push(context, MaterialPageRoute(builder: (c) => PinPad(title: 'رمز جديد من 4 أرقام', onDone: (p) {
+      await Navigator.push(context, fancyRoute(builder: (c) => PinPad(title: 'رمز جديد من 4 أرقام', onDone: (p) {
         pinFile.writeAsStringSync(p);
         Navigator.pop(c);
         msg('تم تفعيل القفل');
@@ -322,8 +334,12 @@ class _HomeState extends State<Home> {
           final all = books.where((b) => b['type'] == type).toList();
           final list = all.indexed.where((e) => ['no', 'ref', 'subject', 'party', 'clerk', 'receiver', 'date']
               .map((k) => e.$2[k]).join(' ').contains(query.trim())).toList().reversed.toList();
-          return Scaffold(
-            appBar: AppBar(title: const Text('الصادرة والواردة'), actions: [
+          return ExitGuard(child: Scaffold(
+            appBar: AppBar(
+              foregroundColor: Colors.white,
+              flexibleSpace: AnimatedContainer(duration: const Duration(milliseconds: 500), decoration: BoxDecoration(gradient: typeGradient(type))),
+              title: const Row(children: [Logo(size: 38), SizedBox(width: 8), Flexible(child: Text('الصادرة والواردة'))]),
+              actions: [
               Icon(pending ? Icons.cloud_upload : Icons.cloud_done),
               PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
                 for (final e in const {'pdf': 'تقرير PDF شهري', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
@@ -335,16 +351,19 @@ class _HomeState extends State<Home> {
               Padding(padding: const EdgeInsets.all(12), child: TextField(
                 decoration: const InputDecoration(hintText: 'بحث', prefixIcon: Icon(Icons.search), border: OutlineInputBorder()),
                 onChanged: (v) => setState(() => query = v))),
-              Text('العدد بالبرنامج: ${all.length}  |  آخر رقم بالسجل: ${all.isEmpty ? '-' : all.last['no']}'),
-              Expanded(child: ListView(padding: const EdgeInsets.only(bottom: 90), children: [
-                for (final (i, b) in list) ListTile(
-                  leading: CircleAvatar(child: Text('${b['no']}')),
-                  title: Text('${b['subject']}'),
-                  subtitle: Text('${b['party']}  |  ${b['date']}  |  تسلسل ${i + 1}'),
-                  onTap: () => open(b)),
-              ])),
+              Stats(type: type, count: all.length, last: all.isEmpty ? '-' : '${all.last['no']}'),
+              Expanded(child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 400),
+                child: ListView(key: ValueKey(type), padding: const EdgeInsets.fromLTRB(8, 8, 8, 90), children: [
+                  for (final (n, (i, b)) in list.indexed)
+                    Appear(key: ValueKey(idOf(b)), index: n, child: Pressable(child: Card(child: ListTile(
+                      leading: CircleAvatar(backgroundColor: typeColor(type), foregroundColor: Colors.white, child: Text('${b['no']}')),
+                      title: Text('${b['subject']}'),
+                      subtitle: Text('${b['party']}  |  ${b['date']}  |  تسلسل ${i + 1}'),
+                      onTap: () => open(b))))),
+                ]))),
             ]),
-            floatingActionButton: !canWrite(type) ? null : FloatingActionButton.extended(onPressed: snap.hasData ? () => open() : null, icon: const Icon(Icons.add), label: Text('إضافة $type')),
+            floatingActionButton: !canWrite(type) ? null : FloatingActionButton.extended(backgroundColor: typeColor(type), foregroundColor: Colors.white, onPressed: snap.hasData ? () => open() : null, icon: const Icon(Icons.add), label: Text('إضافة $type')),
             bottomNavigationBar: NavigationBar(
               selectedIndex: type == 'صادر' ? 0 : 1,
               onDestinationSelected: (i) => setState(() => type = i == 0 ? 'صادر' : 'وارد'),
@@ -353,7 +372,7 @@ class _HomeState extends State<Home> {
                 NavigationDestination(icon: Icon(Icons.inbox), label: 'الواردة'),
               ],
             ),
-          );
+          ));
         },
       );
 }
@@ -454,7 +473,9 @@ class _EditState extends State<Edit> {
       batch.set(col.doc(id).collection('photos').doc(k), {'data': Blob(pics[k]!)});
     }
     send(batch);
-    Navigator.pop(context);
+    HapticFeedback.mediumImpact();
+    await success(context, 'تم الحفظ', Icons.check_circle, Colors.green);
+    if (mounted) Navigator.pop(context);
   }
 
   Future<void> remove() async {
@@ -471,6 +492,8 @@ class _EditState extends State<Edit> {
       batch.delete(doc.collection('photos').doc(k));
     }
     send(batch);
+    if (!mounted) return;
+    await success(context, 'تم الحذف', Icons.delete_forever, Colors.red);
     if (mounted) Navigator.pop(context);
   }
 
@@ -479,18 +502,18 @@ class _EditState extends State<Edit> {
         appBar: AppBar(title: Text('${widget.book == null ? 'تسجيل' : 'تعديل'} ${widget.type}'),
             actions: [if (widget.book != null && role == 'manager') IconButton(icon: const Icon(Icons.delete), onPressed: remove)]),
         body: SingleChildScrollView(padding: const EdgeInsets.all(12), child: Column(children: [
-          for (final e in labels.entries)
-            Padding(padding: const EdgeInsets.only(bottom: 10), child: TextField(
-                controller: fields[e.key], readOnly: widget.book != null && (e.key == 'no' || e.key == 'date'), decoration: InputDecoration(labelText: e.value, border: const OutlineInputBorder()))),
+          for (final (n, e) in labels.entries.indexed)
+            Appear(index: n, child: Padding(padding: const EdgeInsets.only(bottom: 10), child: TextField(
+                controller: fields[e.key], readOnly: widget.book != null && (e.key == 'no' || e.key == 'date'), decoration: InputDecoration(labelText: e.value, border: const OutlineInputBorder())))),
           if (busy) const LinearProgressIndicator(),
           for (final e in photos.entries) Card(child: Column(children: [
             ListTile(title: Text(e.value), trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(icon: const Icon(Icons.photo_camera), onPressed: busy ? null : () => take(e.key, ImageSource.camera)),
               IconButton(icon: const Icon(Icons.photo_library), onPressed: busy ? null : () => take(e.key, ImageSource.gallery)),
             ])),
-            if (pics[e.key] != null) GestureDetector(
+            if (pics[e.key] != null) Appear(key: ValueKey(pics[e.key].hashCode), child: GestureDetector(
               onTap: () => showDialog(context: context, builder: (_) => Dialog(child: InteractiveViewer(maxScale: 6, child: Image.memory(pics[e.key]!)))),
-              child: Image.memory(pics[e.key]!, height: 160)),
+              child: Image.memory(pics[e.key]!, height: 160))),
           ])),
           const SizedBox(height: 12),
           if (canWrite(widget.type)) SizedBox(width: double.infinity, child: FilledButton(onPressed: busy ? null : submit, child: const Text('حفظ الكتاب'))),
