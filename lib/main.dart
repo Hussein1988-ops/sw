@@ -10,6 +10,8 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'anim.dart';
 import 'config.dart';
+import 'office.dart';
+import 'push.dart';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tesseract_ocr/flutter_tesseract_ocr.dart';
@@ -38,6 +40,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   dir = await getApplicationDocumentsDirectory();
   await Firebase.initializeApp(options: firebaseOptions);
+  startPush();
   runApp(MaterialApp(
     title: 'الصادرة والواردة',
     debugShowCheckedModeBanner: false,
@@ -209,7 +212,9 @@ class _HomeState extends State<Home> {
   String type = role == 'وارد' ? 'وارد' : 'صادر', query = '';
   List<Map<String, dynamic>> books = [];
   bool pending = false, busy = false;
-  final stream = col.orderBy('createdAt').snapshots(includeMetadataChanges: true);
+  // كل مسؤول يجلب قسمه فقط
+  final stream = (role == 'manager' ? col : col.where('type', isEqualTo: role)).snapshots(includeMetadataChanges: true);
+  String filter = 'الكل';
 
   Future<void> open([Map<String, dynamic>? b]) => Navigator.push(
       context, fancyRoute(builder: (_) => Edit(type: b?['type'] ?? type, book: b, books: books)));
@@ -282,7 +287,7 @@ class _HomeState extends State<Home> {
       footer: (_) => pw.Text(credit.replaceAll('\n', ' - ')),
       build: (_) => [
         pw.Center(child: pw.Image(logo, height: 70)),
-        for (final t in ['صادر', 'وارد']) ...[
+        for (final t in ['صادر', 'وارد'].where(canWrite)) ...[
           pw.Text('تقرير ال$t لشهر $m - العدد: ${books.where((b) => b['type'] == t && '${b['date']}'.startsWith('$m/')).length}', style: const pw.TextStyle(fontSize: 16)),
           pw.TableHelper.fromTextArray(
             cellAlignment: pw.Alignment.centerRight,
@@ -330,16 +335,18 @@ class _HomeState extends State<Home> {
         stream: stream,
         builder: (context, snap) {
           books = [for (final d in snap.data?.docs ?? []) d.data()];
+          books.sort((a, b) => '${a['createdAt']}'.compareTo('${b['createdAt']}'));
           pending = snap.data?.metadata.hasPendingWrites ?? false;
           final all = books.where((b) => b['type'] == type).toList();
           final list = all.indexed.where((e) => ['no', 'ref', 'subject', 'party', 'clerk', 'receiver', 'date']
-              .map((k) => e.$2[k]).join(' ').contains(query.trim())).toList().reversed.toList();
+              .map((k) => e.$2[k]).join(' ').contains(query.trim()) && (type != 'وارد' || matches(e.$2, filter))).toList().reversed.toList();
           return ExitGuard(child: Scaffold(
             appBar: AppBar(
               foregroundColor: Colors.white,
               flexibleSpace: AnimatedContainer(duration: const Duration(milliseconds: 500), decoration: BoxDecoration(gradient: typeGradient(type))),
-              title: const Row(children: [Logo(size: 38), SizedBox(width: 8), Flexible(child: Text('الصادرة والواردة'))]),
+              title: Row(children: [const Logo(size: 38), const SizedBox(width: 8), Flexible(child: Text(role == 'manager' ? 'الصادرة والواردة' : 'قسم ال$role'))]),
               actions: [
+              const MsgButton(),
               Icon(pending ? Icons.cloud_upload : Icons.cloud_done),
               PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
                 for (final e in const {'pdf': 'تقرير PDF شهري', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
@@ -352,6 +359,7 @@ class _HomeState extends State<Home> {
                 decoration: const InputDecoration(hintText: 'بحث', prefixIcon: Icon(Icons.search), border: OutlineInputBorder()),
                 onChanged: (v) => setState(() => query = v))),
               Stats(type: type, count: all.length, last: all.isEmpty ? '-' : '${all.last['no']}'),
+              if (type == 'وارد') FilterBar(books: all, selected: filter, onSelect: (f) => setState(() => filter = f)),
               Expanded(child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 400),
                 child: ListView(key: ValueKey(type), padding: const EdgeInsets.fromLTRB(8, 8, 8, 90), children: [
@@ -359,12 +367,12 @@ class _HomeState extends State<Home> {
                     Appear(key: ValueKey(idOf(b)), index: n, child: Pressable(child: Card(child: ListTile(
                       leading: CircleAvatar(backgroundColor: typeColor(type), foregroundColor: Colors.white, child: Text('${b['no']}')),
                       title: Text('${b['subject']}'),
-                      subtitle: Text('${b['party']}  |  ${b['date']}  |  تسلسل ${i + 1}'),
+                      subtitle: Text('${b['party']}  |  ${b['date']}  |  تسلسل ${i + 1}${type == 'وارد' ? '\n${b['status'] ?? 'جديد'} • ${b['priority'] ?? 'عادي'}${matches(b, 'متأخر') ? ' • متأخر ⚠' : ''}' : ''}'),
                       onTap: () => open(b))))),
                 ]))),
             ]),
             floatingActionButton: !canWrite(type) ? null : FloatingActionButton.extended(backgroundColor: typeColor(type), foregroundColor: Colors.white, onPressed: snap.hasData ? () => open() : null, icon: const Icon(Icons.add), label: Text('إضافة $type')),
-            bottomNavigationBar: NavigationBar(
+            bottomNavigationBar: role != 'manager' ? null : NavigationBar(
               selectedIndex: type == 'صادر' ? 0 : 1,
               onDestinationSelected: (i) => setState(() => type = i == 0 ? 'صادر' : 'وارد'),
               destinations: const [
@@ -392,6 +400,10 @@ class _EditState extends State<Edit> {
   final fields = <String, TextEditingController>{};
   final pics = <String, Uint8List>{};
   final changed = <String>{};
+  late final extra = <String, dynamic>{
+    for (final k in ['status', 'priority', 'to', 'action', 'due'])
+      if (widget.book?[k] != null) k: widget.book![k],
+  };
   bool busy = false;
 
   @override
@@ -459,6 +471,7 @@ class _EditState extends State<Edit> {
   Future<void> submit() async {
     final data = <String, dynamic>{
       'type': widget.type,
+      if (widget.type == 'وارد') ...extra,
       for (final e in fields.entries) e.key: e.value.text.trim(),
       'createdBy': widget.book?['createdBy'] ?? uid,
       'createdAt': widget.book?['createdAt'] ?? DateTime.now().toIso8601String(),
@@ -500,11 +513,17 @@ class _EditState extends State<Edit> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text('${widget.book == null ? 'تسجيل' : 'تعديل'} ${widget.type}'),
-            actions: [if (widget.book != null && role == 'manager') IconButton(icon: const Icon(Icons.delete), onPressed: remove)]),
+            actions: [
+              if (widget.book != null) IconButton(
+                  tooltip: 'مراسلة بخصوص هذا الكتاب',
+                  icon: const Icon(Icons.forum),
+                  onPressed: () => Navigator.push(context, fancyRoute(builder: (_) => ChatPage(box: widget.type, about: 'رقم ${widget.book!['no']} - ${widget.book!['subject']}')))),
+              if (widget.book != null && role == 'manager') IconButton(icon: const Icon(Icons.delete), onPressed: remove)]),
         body: SingleChildScrollView(padding: const EdgeInsets.all(12), child: Column(children: [
           for (final (n, e) in labels.entries.indexed)
             Appear(index: n, child: Padding(padding: const EdgeInsets.only(bottom: 10), child: TextField(
                 controller: fields[e.key], readOnly: widget.book != null && (e.key == 'no' || e.key == 'date'), decoration: InputDecoration(labelText: e.value, border: const OutlineInputBorder())))),
+          if (widget.type == 'وارد') WaridPanel(data: extra),
           if (busy) const LinearProgressIndicator(),
           for (final e in photos.entries) Card(child: Column(children: [
             ListTile(title: Text(e.value), trailing: Row(mainAxisSize: MainAxisSize.min, children: [
