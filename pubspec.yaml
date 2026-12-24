@@ -1,7 +1,7 @@
 name: sader_warid
 description: نظام الصادرة والواردة
 publish_to: none
-version: 3.0.0+3
+version: 5.0.0+5
 environment:
   sdk: ">=3.3.0 <4.0.0"
 dependencies:
@@ -15,6 +15,7 @@ dependencies:
   firebase_core: 3.8.1
   firebase_auth: 5.3.4
   cloud_firestore: 5.5.1
+  firebase_messaging: '>=15.1.3 <15.2.0'
   pdf: 3.11.1
   file_picker: 8.1.4
 flutter:
