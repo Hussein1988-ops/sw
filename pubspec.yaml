@@ -1,0 +1,25 @@
+name: sader_warid
+description: نظام الصادرة والواردة
+publish_to: none
+version: 2.0.0+2
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  image_picker: ^1.1.2
+  path_provider: ^2.1.4
+  flutter_tesseract_ocr: ^0.4.26
+  share_plus: ^10.1.4
+  archive: 3.6.1
+  firebase_core: 3.8.1
+  firebase_auth: 5.3.4
+  cloud_firestore: 5.5.1
+  pdf: 3.11.1
+  file_picker: 8.1.4
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/tessdata_config.json
+    - assets/tessdata/
+    - assets/Amiri-Regular.ttf
