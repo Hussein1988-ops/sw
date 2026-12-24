@@ -25,7 +25,7 @@ jobs:
           mkdir -p ~/.android && cp app.keystore ~/.android/debug.keystore
       - name: Prepare project
         run: |
-          flutter create . --platforms=android --org com.amulie92
+          flutter create . --platforms=android --org com.amulie92 --project-name sader_warid
           sed -i 's/android:label="[^"]*"/android:label="الصادرة والواردة"/' android/app/src/main/AndroidManifest.xml
           mkdir -p assets
           cp logo.png assets/logo.png
