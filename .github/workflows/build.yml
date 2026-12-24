@@ -39,6 +39,15 @@ jobs:
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/' android/app/build.gradle
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
           echo '{"files":["ara.traineddata"]}' > assets/tessdata_config.json
+      - name: Firebase values for background notifications
+        run: |
+          python3 - <<'END'
+          import re
+          c = open('lib/config.dart', encoding='utf-8').read()
+          keys = {'google_api_key': 'apiKey', 'google_app_id': 'appId', 'gcm_defaultSenderId': 'messagingSenderId', 'project_id': 'projectId'}
+          rows = ''.join(f'<string name="{k}" translatable="false">' + re.search(v + r": '([^']+)'", c)[1] + '</string>' for k, v in keys.items())
+          open('android/app/src/main/res/values/firebase.xml', 'w').write(f'<resources>{rows}</resources>')
+          END
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
