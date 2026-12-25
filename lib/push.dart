@@ -6,7 +6,7 @@ import 'main.dart';
 
 // رابط الـ Worker من Cloudflare
 const workerUrl = 'https://solitary-voice-c4f8.humj100300.workers.dev/';
-const topics = {'صادر': 'sader', 'وارد': 'warid', 'manager': 'manager'};
+const topics = {'صادر': 'sader', 'وارد': 'warid', 'أرشيف': 'archive', 'manager': 'manager'};
 
 void startPush() {
   final fm = FirebaseMessaging.instance;

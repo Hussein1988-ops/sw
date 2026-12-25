@@ -62,6 +62,7 @@ Future<void> main() async {
 
 // المعرّف: [الصلاحية، الاسم] - غيّر الاسم كما تريد
 const accounts = {
+  'mIeup7dBNqW7ziEOvDnQIiDWfBZ2': ['أرشيف', 'موظف الأرشفة الإلكترونية'],
   'AjZbUQWBSiMymDxVlPZyOmlWhaf1': ['صادر', 's1'],
   '2tkhbOg5Z5XvXhXa42zc28HoYE22': ['صادر', 's2'],
   'il4PYl6XLehvpgvkj73G2qQIU902': ['وارد', 'wr1'],
@@ -211,7 +212,7 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
-  String type = role == 'وارد' ? 'وارد' : 'صادر', query = '';
+  String type = role == 'manager' ? 'صادر' : role, query = '';
   List<Map<String, dynamic>> books = [];
   bool pending = false, busy = false;
   // كل مسؤول يجلب قسمه فقط
@@ -298,7 +299,7 @@ class _HomeState extends State<Home> {
       footer: (_) => pw.Text(credit.replaceAll('\n', ' - ')),
       build: (_) => [
         pw.Center(child: pw.Image(logo, height: 70)),
-        for (final t in ['صادر', 'وارد'].where(canWrite)) ...[
+        for (final t in ['صادر', 'وارد', 'أرشيف'].where(canWrite)) ...[
           pw.Text('تقرير $kind لل$t من ${fmt(from)} إلى ${fmt(to)} - العدد: ${books.where((b) => b['type'] == t && inRange(b)).length}', style: const pw.TextStyle(fontSize: 16)),
           pw.TableHelper.fromTextArray(
             cellAlignment: pw.Alignment.centerRight,
@@ -355,10 +356,10 @@ class _HomeState extends State<Home> {
             appBar: AppBar(
               foregroundColor: Colors.white,
               flexibleSpace: AnimatedContainer(duration: const Duration(milliseconds: 500), decoration: BoxDecoration(gradient: typeGradient(type))),
-              title: Row(children: [const Logo(size: 38), const SizedBox(width: 8), Flexible(child: Text(role == 'manager' ? 'الصادرة والواردة' : 'قسم ال$role'))]),
+              title: Row(children: [const Logo(size: 38), const SizedBox(width: 8), Flexible(child: Text(role == 'manager' ? 'كل الأقسام' : 'قسم ال$role'))]),
               actions: [
               const MsgButton(),
-              IconButton(tooltip: 'الأرشفة', icon: const Icon(Icons.inventory_2), onPressed: () => Navigator.push(context, fancyRoute(builder: (_) => ArchivePage(books: books, open: open)))),
+              if (type == 'أرشيف') IconButton(tooltip: 'الأرشفة', icon: const Icon(Icons.inventory_2), onPressed: () => Navigator.push(context, fancyRoute(builder: (_) => ArchivePage(books: books, open: open)))),
               Icon(pending ? Icons.cloud_upload : Icons.cloud_done),
               PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
                 for (final e in const {'pdf': 'تقرير PDF', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
@@ -381,18 +382,19 @@ class _HomeState extends State<Home> {
                     Appear(key: ValueKey(idOf(b)), index: n, child: Pressable(child: Card(child: ListTile(
                       leading: CircleAvatar(backgroundColor: typeColor(type), foregroundColor: Colors.white, child: Text('${b['no']}')),
                       title: Text('${b['subject']}'),
-                      trailing: arcBadge(b),
+                      trailing: type == 'أرشيف' ? arcBadge(b) : null,
                       subtitle: Text('${b['party']}  |  ${b['date']}  |  تسلسل ${i + 1}${type == 'وارد' ? '\n${b['status'] ?? 'جديد'} • ${b['priority'] ?? 'عادي'}${matches(b, 'متأخر') ? ' • متأخر ⚠' : ''}' : ''}'),
                       onTap: () => open(b))))),
                 ]))),
             ]),
             floatingActionButton: !canWrite(type) ? null : FloatingActionButton.extended(backgroundColor: typeColor(type), foregroundColor: Colors.white, onPressed: snap.hasData ? () => open() : null, icon: const Icon(Icons.add), label: Text(old ? 'تسجيل من السجل' : 'إضافة $type')),
             bottomNavigationBar: role != 'manager' ? null : NavigationBar(
-              selectedIndex: type == 'صادر' ? 0 : 1,
-              onDestinationSelected: (i) => setState(() => type = i == 0 ? 'صادر' : 'وارد'),
+              selectedIndex: ['صادر', 'وارد', 'أرشيف'].indexOf(type),
+              onDestinationSelected: (i) => setState(() => type = ['صادر', 'وارد', 'أرشيف'][i]),
               destinations: const [
                 NavigationDestination(icon: Icon(Icons.outbox), label: 'الصادرة'),
                 NavigationDestination(icon: Icon(Icons.inbox), label: 'الواردة'),
+                NavigationDestination(icon: Icon(Icons.inventory_2), label: 'الأرشيف'),
               ],
             ),
           ));
@@ -583,10 +585,10 @@ class _EditState extends State<Edit> {
                   })
                 : TextField(
                 controller: fields[e.key], readOnly: widget.book != null && e.key == 'no', decoration: InputDecoration(labelText: e.value, border: const OutlineInputBorder())))),
-          ArchivePanel(key: ValueKey('arc${saved.length}'), data: arc),
+          if (widget.type == 'أرشيف') ArchivePanel(key: ValueKey('arc${saved.length}'), data: arc),
           if (widget.type == 'وارد') WaridPanel(key: ValueKey(saved.length), data: extra),
           if (busy) const LinearProgressIndicator(),
-          for (final e in photos.entries) Card(child: Column(children: [
+          for (final e in photos.entries.where((e) => widget.type == 'أرشيف' ? e.key == 'letter' || e.key == 'archived' : e.key != 'archived')) Card(child: Column(children: [
             ListTile(title: Text(e.value), trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(icon: const Icon(Icons.photo_camera), onPressed: busy ? null : () => take(e.key, ImageSource.camera)),
               IconButton(icon: const Icon(Icons.photo_library), onPressed: busy ? null : () => take(e.key, ImageSource.gallery)),

@@ -139,7 +139,7 @@ class _ChatPageState extends State<ChatPage> {
         appBar: AppBar(title: Text(role == 'manager' ? 'مراسلات ال$box' : 'مراسلة معاون المدير')),
         body: Column(children: [
           if (role == 'manager') SegmentedButton<String>(
-              segments: const [ButtonSegment(value: 'وارد', label: Text('الواردة')), ButtonSegment(value: 'صادر', label: Text('الصادرة'))],
+              segments: const [ButtonSegment(value: 'وارد', label: Text('الواردة')), ButtonSegment(value: 'صادر', label: Text('الصادرة')), ButtonSegment(value: 'أرشيف', label: Text('الأرشيف'))],
               selected: {box},
               onSelectionChanged: (s) => setState(() => box = s.first)),
           Expanded(child: StreamBuilder(

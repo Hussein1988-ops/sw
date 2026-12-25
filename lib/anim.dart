@@ -2,7 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-Color typeColor(String t) => t == 'صادر' ? const Color(0xFF00796B) : const Color(0xFF6A1B9A);
+Color typeColor(String t) => t == 'أرشيف' ? const Color(0xFF1565C0) : t == 'صادر' ? const Color(0xFF00796B) : const Color(0xFF6A1B9A);
 LinearGradient typeGradient(String t) => LinearGradient(colors: [typeColor(t), t == 'صادر' ? const Color(0xFF1565C0) : const Color(0xFFD81B60)]);
 
 Route<T> fancyRoute<T>({required WidgetBuilder builder}) => PageRouteBuilder<T>(
