@@ -13,6 +13,7 @@ import 'config.dart';
 import 'office.dart';
 import 'push.dart';
 import 'tools.dart';
+import 'docs.dart';
 import 'archive.dart';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/material.dart';
@@ -62,12 +63,12 @@ Future<void> main() async {
 
 // المعرّف: [الصلاحية، الاسم] - غيّر الاسم كما تريد
 const accounts = {
-  'mIeup7dBNqW7ziEOvDnQIiDWfBZ2': ['أرشيف', 'موظف الأرشفة الإلكترونية'],
-  'AjZbUQWBSiMymDxVlPZyOmlWhaf1': ['صادر', 's1'],
-  '2tkhbOg5Z5XvXhXa42zc28HoYE22': ['صادر', 's2'],
-  'il4PYl6XLehvpgvkj73G2qQIU902': ['وارد', 'wr1'],
-  'bsX8RwizfwcFXm7fLXLNSVU18Ov1': ['وارد', 'wr2'],
-  'pdYUSsIFTSeXhLbC6S0dV9eSVEJ2': ['manager', 'hu88'],
+  'mIeup7dBNqW7ziEOvDnQIiDWfBZ2': ['أرشيف', 'رضا ياس خضير'],
+  'AjZbUQWBSiMymDxVlPZyOmlWhaf1': ['صادر', 'محمد عبدالله نجم'],
+  '2tkhbOg5Z5XvXhXa42zc28HoYE22': ['صادر', 'هادي كلف'],
+  'il4PYl6XLehvpgvkj73G2qQIU902': ['وارد', 'بنين'],
+  'bsX8RwizfwcFXm7fLXLNSVU18Ov1': ['وارد', 'بنين'],
+  'pdYUSsIFTSeXhLbC6S0dV9eSVEJ2': ['manager', 'حسين عبد المجيد'],
 };
 
 bool canWrite(Object? type) => role == 'manager' || role == type;
@@ -82,7 +83,8 @@ class Gate extends StatelessWidget {
           onPressed: FirebaseAuth.instance.signOut, child: const Text('الحساب غير مخوّل - خروج'))));
     }
     role = a[0];
-    userName = a[1];
+    final custom = FirebaseAuth.instance.currentUser?.displayName ?? '';
+    userName = custom.isEmpty ? a[1] : custom;
     return const Home();
   }
 }
@@ -329,6 +331,22 @@ class _HomeState extends State<Home> {
       if (pending) return msg('توجد كتب لم تتم مزامنتها، اتصل بالإنترنت أولاً');
       if (pinFile.existsSync()) pinFile.deleteSync();
       await FirebaseAuth.instance.signOut();
+    } else if (v == 'draft') {
+      Navigator.push(context, fancyRoute(builder: (_) => const DraftPage()));
+    } else if (v == 'list') {
+      await listPdf(type, books.where((b) => b['type'] == type).toList());
+    } else if (v == 'name') {
+      final c = TextEditingController(text: userName);
+      final n = await showDialog<String>(context: context, builder: (d) => AlertDialog(title: const Text('اسم الموظف'), content: TextField(controller: c), actions: [
+        FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('حفظ')),
+      ]));
+      if (n == null || n.isEmpty) return;
+      try {
+        await FirebaseAuth.instance.currentUser!.updateDisplayName(n);
+        if (mounted) setState(() => userName = n);
+      } catch (_) {
+        msg('يحتاج تغيير الاسم إلى إنترنت');
+      }
     } else if (v == 'info') {
       showDialog(context: context, builder: (_) => AlertDialog(content: Text('$userName\n\n$credit', textAlign: TextAlign.center)));
     } else {
@@ -362,7 +380,7 @@ class _HomeState extends State<Home> {
               if (type == 'أرشيف') IconButton(tooltip: 'الأرشفة', icon: const Icon(Icons.inventory_2), onPressed: () => Navigator.push(context, fancyRoute(builder: (_) => ArchivePage(books: books, open: open)))),
               Icon(pending ? Icons.cloud_upload : Icons.cloud_done),
               PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
-                for (final e in const {'pdf': 'تقرير PDF', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
+                for (final e in const {'pdf': 'تقرير PDF', 'list': 'طباعة السجل PDF', 'draft': 'مسودة أو مطالعة', 'name': 'اسم الموظف', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
                   PopupMenuItem(value: e.key, child: Text(e.value)),
               ]),
             ]),
@@ -572,6 +590,7 @@ class _EditState extends State<Edit> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text('${widget.book == null ? 'تسجيل' : 'تعديل'} ${widget.type}'),
             actions: [
+              if (widget.book != null) IconButton(tooltip: 'تصدير PDF', icon: const Icon(Icons.picture_as_pdf), onPressed: busy ? null : () => bookPdf(widget.book!, pics)),
               if (widget.book != null) IconButton(
                   tooltip: 'مراسلة بخصوص هذا الكتاب',
                   icon: const Icon(Icons.forum),
