@@ -1,7 +1,7 @@
 name: sader_warid
 description: نظام الصادرة والواردة
 publish_to: none
-version: 9.0.0+9
+version: 10.0.0+10
 environment:
   sdk: ">=3.3.0 <4.0.0"
 dependencies:
