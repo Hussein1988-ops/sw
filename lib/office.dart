@@ -169,6 +169,16 @@ class _ChatPageState extends State<ChatPage> {
             Text('${m['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
             if ('${m['about']}'.isNotEmpty) Text('بخصوص: ${m['about']}', style: const TextStyle(color: Colors.blueGrey)),
             Text('${m['text']}'),
+            if (m['from'] == uid || role == 'manager') IconButton(
+                tooltip: 'حذف الرسالة',
+                icon: const Icon(Icons.delete_outline, size: 20),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('حذف هذه الرسالة؟'), actions: [
+                    TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+                    TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
+                  ]));
+                  if (ok == true) msgs.doc(id).delete().catchError((e) => msg('تعذر الحذف'));
+                }),
             if (m['error'] == true) m['fixed'] == true
                 ? const Text('✓ تم التصحيح')
                 : TextButton(onPressed: () => msgs.doc(id).update({'fixed': true}), child: const Text('تأشير: تم التصحيح')),

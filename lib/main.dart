@@ -13,6 +13,7 @@ import 'config.dart';
 import 'office.dart';
 import 'push.dart';
 import 'tools.dart';
+import 'archive.dart';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tesseract_ocr/flutter_tesseract_ocr.dart';
@@ -24,7 +25,7 @@ late Directory dir;
 String userName = '', role = '';
 final messenger = GlobalKey<ScaffoldMessengerState>();
 const credit = 'تم التطوير بواسطة حسين عبد المجيد\n© amulie92';
-const photos = {'register': 'صورة السجل', 'letter': 'صورة الكتاب', 'sign': 'صورة اسم المستلم'};
+const photos = {'register': 'صورة السجل', 'letter': 'صورة الكتاب', 'sign': 'صورة اسم المستلم', 'archived': 'صورة الكتاب وهو مؤرشف'};
 
 final col = FirebaseFirestore.instance.collection('books');
 String get uid => FirebaseAuth.instance.currentUser!.uid;
@@ -357,6 +358,7 @@ class _HomeState extends State<Home> {
               title: Row(children: [const Logo(size: 38), const SizedBox(width: 8), Flexible(child: Text(role == 'manager' ? 'الصادرة والواردة' : 'قسم ال$role'))]),
               actions: [
               const MsgButton(),
+              IconButton(tooltip: 'الأرشفة', icon: const Icon(Icons.inventory_2), onPressed: () => Navigator.push(context, fancyRoute(builder: (_) => ArchivePage(books: books, open: open)))),
               Icon(pending ? Icons.cloud_upload : Icons.cloud_done),
               PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
                 for (final e in const {'pdf': 'تقرير PDF', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
@@ -368,6 +370,7 @@ class _HomeState extends State<Home> {
               Padding(padding: const EdgeInsets.all(12), child: TextField(
                 decoration: const InputDecoration(hintText: 'بحث', prefixIcon: Icon(Icons.search), border: OutlineInputBorder()),
                 onChanged: (v) => setState(() => query = v))),
+              Greeting(type: type),
               Stats(type: type, count: all.length, last: all.isEmpty ? '-' : '${all.last['no']}'),
               FilterChip(label: Text('سجل ال$type للأشهر السابقة'), selected: old, onSelected: (v) => setState(() => old = v)),
               if (type == 'وارد') FilterBar(books: all, selected: filter, onSelect: (f) => setState(() => filter = f)),
@@ -378,6 +381,7 @@ class _HomeState extends State<Home> {
                     Appear(key: ValueKey(idOf(b)), index: n, child: Pressable(child: Card(child: ListTile(
                       leading: CircleAvatar(backgroundColor: typeColor(type), foregroundColor: Colors.white, child: Text('${b['no']}')),
                       title: Text('${b['subject']}'),
+                      trailing: arcBadge(b),
                       subtitle: Text('${b['party']}  |  ${b['date']}  |  تسلسل ${i + 1}${type == 'وارد' ? '\n${b['status'] ?? 'جديد'} • ${b['priority'] ?? 'عادي'}${matches(b, 'متأخر') ? ' • متأخر ⚠' : ''}' : ''}'),
                       onTap: () => open(b))))),
                 ]))),
@@ -412,6 +416,7 @@ class _EditState extends State<Edit> {
   final fields = <String, TextEditingController>{};
   final pics = <String, Uint8List>{};
   final changed = <String>{};
+  late final arc = arcOf(widget.book);
   late final extra = <String, dynamic>{
     for (final k in ['status', 'priority', 'to', 'action', 'due'])
       if (widget.book?[k] != null) k: widget.book![k],
@@ -504,6 +509,7 @@ class _EditState extends State<Edit> {
     final data = <String, dynamic>{
       'type': widget.type,
       if (widget.type == 'وارد') ...extra,
+      ...arc,
       for (final e in fields.entries) e.key: e.value.text.trim(),
       'createdBy': widget.book?['createdBy'] ?? uid,
       'createdAt': widget.book?['createdAt'] ?? DateTime.now().toIso8601String(),
@@ -513,6 +519,8 @@ class _EditState extends State<Edit> {
     if (isArchive && pics['register'] == null) return msg('صورة صفحة السجل مطلوبة');
     if (!isArchive && widget.type == 'صادر' && (pics['register'] == null || pics['letter'] == null)) return msg('صورة السجل وصورة الكتاب مطلوبتان');
     if (parseDate(data['date']) == null) return msg('التاريخ غير صحيح، تأكد من اليوم والشهر');
+    final arcError = checkArc(arc, pics.containsKey('archived') || stageOf(widget.book ?? {}) >= 2);
+    if (arcError != null) return msg(arcError);
     if (isArchive) data['archive'] = true;
     final id = idOf(data);
     if (widget.book == null && (saved.contains(id) || widget.books.any((x) => idOf(x) == id))) return msg('رقم السجل مستخدم لهذه السنة');
@@ -535,6 +543,7 @@ class _EditState extends State<Edit> {
       pics.removeWhere((k, _) => k != 'register');
       changed..clear()..add('register');
       extra.clear();
+      arc.clear();
     });
   }
 
@@ -574,6 +583,7 @@ class _EditState extends State<Edit> {
                   })
                 : TextField(
                 controller: fields[e.key], readOnly: widget.book != null && e.key == 'no', decoration: InputDecoration(labelText: e.value, border: const OutlineInputBorder())))),
+          ArchivePanel(key: ValueKey('arc${saved.length}'), data: arc),
           if (widget.type == 'وارد') WaridPanel(key: ValueKey(saved.length), data: extra),
           if (busy) const LinearProgressIndicator(),
           for (final e in photos.entries) Card(child: Column(children: [
