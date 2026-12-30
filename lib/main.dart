@@ -14,6 +14,7 @@ import 'office.dart';
 import 'push.dart';
 import 'tools.dart';
 import 'docs.dart';
+import 'update.dart';
 import 'archive.dart';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/material.dart';
@@ -347,6 +348,8 @@ class _HomeState extends State<Home> {
       } catch (_) {
         msg('يحتاج تغيير الاسم إلى إنترنت');
       }
+    } else if (v == 'update') {
+      await checkUpdate(context);
     } else if (v == 'info') {
       showDialog(context: context, builder: (_) => AlertDialog(content: Text('$userName\n\n$credit', textAlign: TextAlign.center)));
     } else {
@@ -380,7 +383,7 @@ class _HomeState extends State<Home> {
               if (type == 'أرشيف') IconButton(tooltip: 'الأرشفة', icon: const Icon(Icons.inventory_2), onPressed: () => Navigator.push(context, fancyRoute(builder: (_) => ArchivePage(books: books, open: open)))),
               Icon(pending ? Icons.cloud_upload : Icons.cloud_done),
               PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
-                for (final e in const {'pdf': 'تقرير PDF', 'list': 'طباعة السجل PDF', 'draft': 'مسودة أو مطالعة', 'name': 'اسم الموظف', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
+                for (final e in const {'pdf': 'تقرير PDF', 'list': 'طباعة السجل PDF', 'draft': 'مسودة أو مطالعة', 'name': 'اسم الموظف', 'update': 'تحديث البرنامج', 'backup': 'نسخة احتياطية', 'restore': 'استرجاع نسخة', 'pin': 'تعيين رمز القفل', 'info': 'حول', 'out': 'تسجيل الخروج'}.entries)
                   PopupMenuItem(value: e.key, child: Text(e.value)),
               ]),
             ]),
