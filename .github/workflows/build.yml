@@ -50,7 +50,11 @@ jobs:
           END
       - run: flutter pub get
       - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sader-warid-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Publish to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk sader-warid.apk
+          TAG="v${{ github.run_number }}"
+          gh release create "$TAG" sader-warid.apk --target "${{ github.sha }}" --title "الصادرة والواردة $TAG" --notes "APK" --latest \
+            || gh release upload "$TAG" sader-warid.apk --clobber
