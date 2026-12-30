@@ -401,7 +401,7 @@ class _HomeState extends State<Home> {
                       leading: CircleAvatar(backgroundColor: typeColor(type), foregroundColor: Colors.white, child: Text('${b['no']}')),
                       title: Text('${b['subject']}'),
                       trailing: type == 'أرشيف' ? arcBadge(b) : null,
-                      subtitle: Text('${b['party']}  |  ${b['date']}  |  تسلسل ${i + 1}${type == 'وارد' ? '\n${b['status'] ?? 'جديد'} • ${b['priority'] ?? 'عادي'}${matches(b, 'متأخر') ? ' • متأخر ⚠' : ''}' : ''}'),
+                      subtitle: Text('${b['party']}  |  ${b['date']}  |  تسلسل ${i + 1}${type == 'وارد' ? '\n${b['custody'] ?? custodies.first} • ${b['status'] ?? 'جديد'} • ${b['priority'] ?? 'عادي'}${matches(b, 'متأخر') ? ' • متأخر ⚠' : ''}' : ''}'),
                       onTap: () => open(b))))),
                 ]))),
             ]),
@@ -438,7 +438,7 @@ class _EditState extends State<Edit> {
   final changed = <String>{};
   late final arc = arcOf(widget.book);
   late final extra = <String, dynamic>{
-    for (final k in ['status', 'priority', 'to', 'action', 'due'])
+    for (final k in ['status', 'priority', 'to', 'action', 'due', 'kind', 'title', 'custody', 'custodyLog', 'directive'])
       if (widget.book?[k] != null) k: widget.book![k],
   };
   bool busy = false;
@@ -538,6 +538,7 @@ class _EditState extends State<Edit> {
     data['no'] = data['no'].replaceAllMapped(RegExp('[٠-٩]'), (Match m) => '${m[0]!.codeUnitAt(0) - 0x660}');
     if (isArchive && pics['register'] == null) return msg('صورة صفحة السجل مطلوبة');
     if (!isArchive && widget.type == 'صادر' && (pics['register'] == null || pics['letter'] == null)) return msg('صورة السجل وصورة الكتاب مطلوبتان');
+    if (!isArchive && widget.type == 'وارد' && (pics['register'] == null || pics['letter'] == null)) return msg('صورة التسجيل بالسجل وصورة الكتاب مطلوبتان');
     if (parseDate(data['date']) == null) return msg('التاريخ غير صحيح، تأكد من اليوم والشهر');
     final arcError = checkArc(arc, pics.containsKey('archived') || stageOf(widget.book ?? {}) >= 2);
     if (arcError != null) return msg(arcError);
@@ -603,12 +604,12 @@ class _EditState extends State<Edit> {
                     if (widget.book == null) fields['no']!.text = nextNo(y);
                   })
                 : TextField(
-                controller: fields[e.key], readOnly: widget.book != null && e.key == 'no', decoration: InputDecoration(labelText: e.value, border: const OutlineInputBorder())))),
+                controller: fields[e.key], readOnly: widget.book != null && e.key == 'no', decoration: InputDecoration(labelText: labelFor(widget.type, e.key, e.value), border: const OutlineInputBorder())))),
           if (widget.type == 'أرشيف') ArchivePanel(key: ValueKey('arc${saved.length}'), data: arc),
           if (widget.type == 'وارد') WaridPanel(key: ValueKey(saved.length), data: extra),
           if (busy) const LinearProgressIndicator(),
           for (final e in photos.entries.where((e) => widget.type == 'أرشيف' ? e.key == 'letter' || e.key == 'archived' : e.key != 'archived')) Card(child: Column(children: [
-            ListTile(title: Text(e.value), trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(title: Text(labelFor(widget.type, e.key, e.value)), trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(icon: const Icon(Icons.photo_camera), onPressed: busy ? null : () => take(e.key, ImageSource.camera)),
               IconButton(icon: const Icon(Icons.photo_library), onPressed: busy ? null : () => take(e.key, ImageSource.gallery)),
             ])),

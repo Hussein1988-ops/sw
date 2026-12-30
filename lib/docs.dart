@@ -44,7 +44,7 @@ Future<void> officialPdf(String name, List<pw.Widget> Function() body, {bool wid
 }
 
 Future<void> bookPdf(Map b, Map<String, Uint8List> pics) {
-  const labels = {'no': 'رقم السجل', 'ref': 'رقم الكتاب', 'date': 'التاريخ', 'subject': 'الموضوع', 'party': 'الجهة', 'clerk': 'المسجِّل', 'receiver': 'المستلم', 'note': 'ملاحظات', 'status': 'الحالة', 'priority': 'الأهمية', 'to': 'محال إلى', 'action': 'الإجراء', 'due': 'آخر موعد', 'arcReceived': 'تم الاستلام', 'arcArchived': 'تمت الأرشفة', 'arcDelivered': 'سُلّم للأرشيف الورقي', 'arcKeeper': 'موظف الأرشيف'};
+  const labels = {'no': 'رقم السجل', 'ref': 'رقم الكتاب', 'date': 'التاريخ', 'subject': 'الموضوع', 'party': 'الجهة', 'clerk': 'المسجِّل', 'receiver': 'المستلم', 'note': 'ملاحظات', 'status': 'الحالة', 'priority': 'الأهمية', 'to': 'محال إلى', 'action': 'الإجراء', 'kind': 'نوع الوارد', 'title': 'اسم الكتاب', 'custody': 'مكان الكتاب', 'custodyLog': 'مسار الكتاب', 'directive': 'توجيه المدير', 'due': 'آخر موعد', 'arcReceived': 'تم الاستلام', 'arcArchived': 'تمت الأرشفة', 'arcDelivered': 'سُلّم للأرشيف الورقي', 'arcKeeper': 'موظف الأرشيف'};
   return officialPdf('book_${b['no']}.pdf', () => [
         pw.Center(child: pw.Text('بطاقة كتاب ${b['type']}', style: const pw.TextStyle(fontSize: 18))),
         pw.SizedBox(height: 10),

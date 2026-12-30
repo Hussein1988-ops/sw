@@ -8,13 +8,23 @@ import 'push.dart';
 // ===== الإدارة الخاصة بالواردة =====
 const statuses = ['جديد', 'قيد الإجراء', 'منجز', 'محفوظ'];
 const priorities = ['عادي', 'مهم', 'عاجل'];
-const filters = ['الكل', ...statuses, 'عاجل', 'متأخر'];
+const custodies = ['بذمة الواردة', 'أُحيل إلى السكرتارية', 'معروض على المدير', 'وقّعه المدير ووجّه به'];
+const filters = ['الكل', 'بذمتي', 'بالسكرتارية', ...statuses, 'عاجل', 'متأخر'];
+
+// تسميات خاصة بالوارد
+String labelFor(String type, String key, String normal) => type != 'وارد' ? normal : const {
+      'ref': 'عدد الكتاب', 'party': 'الدائرة أو الجهة الواردة منها', 'subject': 'موضوع الكتاب',
+      'receiver': 'اسم من جلب البريد', 'sign': 'صورة اسم من جلب البريد', 'register': 'صورة التسجيل بسجل الوارد',
+    }[key] ?? normal;
 
 String today() => DateTime.now().toIso8601String().substring(0, 10);
 
 bool matches(Map b, String f) {
   final s = b['status'] ?? 'جديد';
   if (f == 'الكل') return true;
+  final custody = b['custody'] ?? custodies.first;
+  if (f == 'بذمتي') return custody == custodies[0];
+  if (f == 'بالسكرتارية') return custody == custodies[1];
   if (f == 'عاجل') return b['priority'] == 'عاجل';
   if (f == 'متأخر') {
     final due = '${b['due'] ?? ''}';
@@ -64,6 +74,22 @@ class _WaridPanelState extends State<WaridPanel> {
   @override
   Widget build(BuildContext context) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
         const Text('إدارة الوارد', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        chips('نوع الوارد', 'kind', const ['كتاب رسمي من دائرة', 'طلب شخصي']),
+        field('title', 'اسم الكتاب'),
+        const SizedBox(height: 8),
+        const Text('مسار الكتاب'),
+        for (final c in custodies)
+          Pressable(child: ListTile(
+              dense: true,
+              leading: Icon((widget.data['custody'] ?? custodies.first) == c ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: Text(c),
+              onTap: () => setState(() {
+                    if ((widget.data['custody'] ?? custodies.first) == c) return;
+                    widget.data['custody'] = c;
+                    widget.data['custodyLog'] = '${widget.data['custodyLog'] ?? ''}$c - $userName - ${today()}\n';
+                  }))),
+        if (widget.data['custodyLog'] != null) Text('${widget.data['custodyLog']}', style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
+        field('directive', 'توجيه المدير (هامشه على الكتاب)'),
         chips('الحالة', 'status', statuses),
         chips('الأهمية', 'priority', priorities),
         field('to', 'محال إلى (القسم أو الموظف)'),
